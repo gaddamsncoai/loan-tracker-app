@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Loan Tracker</title>
+<style>
+  :root {
+    --ink: #1b2430; --muted: #5d6b7a; --line: #dde3ea; --bg: #f4f6f9; --card: #fff;
+    --brand: #1f3a5f; --brand-2: #2f5d8f; --ok: #1e7b4a; --ok-bg: #e3f4ea;
+    --warn: #8a5a00; --warn-bg: #fff2d6; --bad: #a32020; --bad-bg: #fde4e4; --info-bg: #e7eef8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font: 15px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: var(--bg); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  header { background: var(--brand); color: #fff; padding: 10px 16px; padding-top: max(10px, env(safe-area-inset-top));
+           position: sticky; top: 0; z-index: 10; }
+  header .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; max-width: 1200px; margin: 0 auto; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header .asof { font-size: 12px; opacity: .85; white-space: nowrap; }
+  nav { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 46px; z-index: 9; }
+  nav .tabs { display: flex; gap: 2px; overflow-x: auto; max-width: 1200px; margin: 0 auto; padding: 0 8px; scrollbar-width: none; }
+  nav .tabs::-webkit-scrollbar { display: none; }
+  nav button { background: none; border: 0; padding: 12px 14px; color: var(--muted); font-weight: 500; white-space: nowrap;
+               border-bottom: 3px solid transparent; cursor: pointer; }
+  nav button.active { color: var(--brand); border-bottom-color: var(--brand); }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px 12px 90px; }
+  h2 { font-size: 18px; margin: 4px 0 12px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .toolbar input[type=search], .toolbar select { flex: 1 1 180px; min-width: 0; }
+  input, select, textarea { width: 100%; padding: 9px 10px; border: 1px solid #c8d1db; border-radius: 8px; background: #fff; }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand-2); outline-offset: 0; border-color: var(--brand-2); }
+  .btn { text-decoration: none; display: inline-block; border: 1px solid var(--brand); background: var(--brand); color: #fff; padding: 9px 14px; border-radius: 8px; cursor: pointer;
+         font-weight: 500; white-space: nowrap; }
+  .btn.light { background: #fff; color: var(--brand); }
+  .btn.danger { background: #fff; color: var(--bad); border-color: var(--bad); }
+  .btn.small { padding: 5px 10px; font-size: 13px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .kpi .l { font-size: 12px; color: var(--muted); }
+  .kpi .v { font-size: 20px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi.bad .v { color: var(--bad); } .kpi.warn .v { color: var(--warn); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .card .title { font-weight: 600; }
+  .card .sub { color: var(--muted); font-size: 13px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-top: 8px; font-size: 13px; }
+  .grid2 .k { color: var(--muted); }
+  .grid2 .n { text-align: right; font-variant-numeric: tabular-nums; }
+  .card .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+  .pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.bad { background: var(--bad-bg); color: var(--bad); }
+  .pill.grey { background: #eceff3; color: var(--muted); }
+  .flag { background: var(--warn-bg); color: var(--warn); font-size: 12px; padding: 6px 8px; border-radius: 6px; margin-top: 8px; }
+  .tablewrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { background: #f0f3f7; font-weight: 600; color: var(--muted); position: sticky; top: 0; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.total td { font-weight: 700; background: #f7f9fb; }
+  .empty { color: var(--muted); padding: 24px; text-align: center; background: var(--card); border: 1px dashed var(--line); border-radius: 10px; }
+  .fab { position: fixed; right: 16px; bottom: max(16px, env(safe-area-inset-bottom)); border-radius: 99px; padding: 14px 18px;
+         box-shadow: 0 4px 14px rgba(0,0,0,.2); z-index: 20; }
+  dialog { border: 0; border-radius: 12px; padding: 0; width: min(560px, 96vw); max-height: 92vh; }
+  dialog::backdrop { background: rgba(10, 20, 30, .45); }
+  dialog form { padding: 16px; }
+  dialog h2 { margin-top: 0; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  .fields .full { grid-column: 1 / -1; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; font-weight: 500; }
+  .field .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .field.check { display: flex; align-items: center; gap: 8px; }
+  .field.check input { width: auto; }
+  .field.check label { margin: 0; font-size: 14px; color: var(--ink); }
+  .dlg-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; }
+  .dlg-actions .right { display: flex; gap: 8px; margin-left: auto; }
+  .err { color: var(--bad); font-size: 13px; margin-top: 8px; min-height: 1em; }
+  .bell { background: #f5b301; color: #1b2430; border: 0; border-radius: 99px; padding: 4px 10px; font-weight: 700; cursor: pointer; }
+  .rem { border-left: 4px solid var(--warn); }
+  .rem.bad { border-left-color: var(--bad); }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #1b2430; color: #fff; padding: 10px 16px;
+           border-radius: 8px; z-index: 50; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .login { max-width: 360px; margin: 12vh auto; background: #fff; padding: 24px; border-radius: 12px; border: 1px solid var(--line); }
+  .login h2 { margin-top: 0; }
+  .note { background: var(--info-bg); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: #24405f; margin: 10px 0; }
+  .section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  .stmt-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .muted { color: var(--muted); }
+  .print-only { display: none; }
+  @media (max-width: 560px) {
+    .fields { grid-template-columns: 1fr; }
+    .kpi .v { font-size: 17px; }
+    main { padding: 12px 8px 90px; }
+  }
+  @media print {
+    header, nav, .toolbar, .fab, .no-print { display: none !important; }
+    body { background: #fff; }
+    main { padding: 0; max-width: none; }
+    .section, .tablewrap { border: 0; }
+    .print-only { display: block; }
+    th { position: static; }
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<dialog id="dlg"><form id="dlgForm" method="dialog" novalidate></form></dialog>
+<div class="toast" id="toast"></div>
+
+<script src="local.js"></script>
+<script>
+"use strict";
+const S = { data: null, tab: "dashboard", stmtParty: "", loanFilter: "active", q: {} };
+const $ = (sel, el) => (el || document).querySelector(sel);
+const app = $("#app");
+
+// ------------------------------------------------------------ helpers
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function inr(n) {
+  n = Number(n || 0);
+  const neg = n < 0; n = Math.abs(n);
+  const s = Math.round(n).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  return (neg ? "-" : "") + "₹ " + s;
+}
+function dt(s) { if (!s) return "-"; const [y, m, d] = s.slice(0, 10).split("-"); return `${d}-${m}-${y}`; }
+function pct(n) { return Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 }) + "%"; }
+function todayISO() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); }
+function pill(status) {
+  const map = { "OK": "ok", "Closed": "grey", "Due soon": "warn", "Renew pro-note": "warn", "Pro-note date missing": "warn",
+                "Overdue": "bad", "Time-barred": "bad" };
+  return `<span class="pill ${map[status] || "grey"}">${esc(status)}</span>`;
+}
+
+const LOCAL = !!window.LocalBackend;   // phone version: everything runs inside this browser
+async function api(path, body) {
+  if (LOCAL) {
+    try { return await LocalBackend.call(path, body); }
+    catch (e) { if (e.status === 401) showLogin(false); throw e; }
+  }
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await fetch(path, Object.assign({ credentials: "same-origin" }, opt));
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (r.status === 401) { showLogin(false); throw new Error(j.error || "Please log in"); }
+  if (!r.ok) throw new Error(j.error || "Something went wrong");
+  return j;
+}
+
+async function load() {
+  S.data = await api("/api/data");
+  S.rem = buildReminders(S.data);
+  render();
+}
+
+// ------------------------------------------------------------ login
+async function start() {
+  const st = await api("/api/status");
+  if (st.logged_in) return load();
+  showLogin(st.setup_needed);
+}
+function showLogin(setup) {
+  app.innerHTML = `
+    <div class="login">
+      <h2>${setup ? "Set a password" : "Loan Tracker"}</h2>
+      ${setup ? `<p class="muted">First time setup. ${LOCAL ? "Choose a password to open the tracker on this phone. Minimum 6 characters." : "Choose a password that office staff will use to open the tracker on this PC and on mobile. Minimum 6 characters."}</p>` : ""}
+      <form id="loginForm">
+        <div class="field"><label>Password</label><input type="password" id="pw" autocomplete="${setup ? "new-password" : "current-password"}" required></div>
+        ${setup ? `<div class="field" style="margin-top:10px"><label>Confirm password</label><input type="password" id="pw2" autocomplete="new-password" required></div>` : ""}
+        <div class="err" id="loginErr"></div>
+        <button class="btn" style="width:100%;margin-top:8px">${setup ? "Save and open" : "Open"}</button>
+      </form>
+      <p class="muted" style="font-size:12px;margin-top:14px">Runs offline. Data is stored only ${LOCAL ? "on this phone" : "on the office PC"}.</p>
+    </div>`;
+  $("#pw").focus();
+  $("#loginForm").onsubmit = async e => {
+    e.preventDefault();
+    const pw = $("#pw").value;
+    try {
+      if (setup) {
+        if (pw !== $("#pw2").value) throw new Error("Passwords do not match");
+        await api("/api/setup", { password: pw });
+      } else {
+        await api("/api/login", { password: pw });
+      }
+      load();
+    } catch (err) { $("#loginErr").textContent = err.message; }
+  };
+}
+
+// ------------------------------------------------------------ layout
+const TABS = [["dashboard", "Dashboard"], ["parties", "Parties"], ["loans", "Loans"], ["receipts", "Receipts"],
+              ["statement", "Party statement"], ["settings", "Settings"]];
+
+function render() {
+  const D = S.data, s = D.settings;
+  const asOnLabel = s.as_on_date ? `As on ${dt(D.dashboard.as_on)} (fixed)` : `As on today, ${dt(D.dashboard.as_on)}`;
+  app.innerHTML = `
+    <header><div class="row"><h1>${esc(s.business_name || "Loan Tracker")}</h1>
+      <div style="display:flex;align-items:center;gap:10px"><div class="asof">${asOnLabel}</div>
+      ${S.rem.length ? `<button class="bell" id="bell" title="Reminders">🔔 ${S.rem.length}</button>` : ""}</div></div></header>
+    <nav><div class="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}" class="${S.tab === k ? "active" : ""}">${l}</button>`).join("")}</div></nav>
+    <main id="main"></main>`;
+  if ($("#bell")) $("#bell").onclick = () => { S.tab = "dashboard"; render(); setTimeout(() => { const r = $("#reminders"); if (r) r.scrollIntoView(); }, 0); };
+  app.querySelectorAll("nav button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
+  const views = { dashboard: viewDashboard, parties: viewParties, loans: viewLoans, receipts: viewReceipts, statement: viewStatement, settings: viewSettings };
+  views[S.tab]($("#main"));
+}
+
+function fab(label, fn) {
+  const b = document.createElement("button");
+  b.className = "btn fab"; b.textContent = label; b.onclick = fn;
+  $("#main").appendChild(b);
+}
+
+// ------------------------------------------------------------ reminders
+function addDays(iso, n) { const [y, m, d] = iso.split("-").map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return t.toISOString().slice(0, 10); }
+function daysBetween(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }
+function buildReminders(D) {
+  const t = D.dashboard.as_on;
+  let sn = {}; try { sn = JSON.parse(D.settings.snoozes || "{}"); } catch (e) {}
+  const due = Number(D.settings.due_alert_days || 7);
+  const fm = { "Monthly": 1, "Quarterly": 3, "Half-yearly": 6, "Yearly": 12 };
+  const out = [];
+  for (const l of D.loans) {
+    if (l.closed) continue;
+    // Pro-note: from N days before expiry, repeating weekly until renewed
+    if (["Renew pro-note", "Time-barred", "Pro-note date missing"].includes(l.pronote_status)) {
+      const key = `pn:${l.id}:${l.limitation_expiry || "none"}`;
+      const text = l.pronote_status === "Pro-note date missing" ? `Pro-note date not entered for ${l.code}. Enter it so expiry can be tracked.`
+        : l.days_left < 0 ? `Pro-note of ${l.code} expired on ${dt(l.limitation_expiry)} (${-l.days_left} days ago). Consult before taking a fresh note or acknowledgement.`
+        : `Pro-note of ${l.code} expires on ${dt(l.limitation_expiry)}: ${l.days_left} days left. Get a renewal or signed acknowledgement.`;
+      out.push({ key, kind: "pronote", bad: l.days_left == null || l.days_left < 15, loan: l, title: "Pro-note renewal", text,
+                 snoozeTo: addDays(t, 7), snoozeLabel: "Remind next week", hidden: sn[key] > t });
+    }
+    // Interest overdue: weekly
+    if (l.interest_status === "Overdue") {
+      const key = `io:${l.id}`;
+      out.push({ key, kind: "overdue", bad: true, loan: l, title: "Interest overdue",
+                 text: `${inr(l.interest_overdue)} interest overdue on ${l.code} (due up to ${dt(l.last_due)}).`,
+                 snoozeTo: addDays(t, 7), snoozeLabel: "Remind next week", hidden: sn[key] > t });
+    }
+    // Interest falling due soon / today
+    if (l.next_due && daysBetween(t, l.next_due) <= due) {
+      const key = `id:${l.id}:${l.next_due}`;
+      const est = l.principal_os * l.rate / 100 * (fm[l.frequency] || 1) / 12;
+      const dd = daysBetween(t, l.next_due);
+      out.push({ key, kind: "due", bad: false, loan: l, title: dd === 0 ? "Interest due today" : "Interest due soon",
+                 text: `Interest on ${l.code} due ${dd === 0 ? "today" : "on " + dt(l.next_due) + " (in " + dd + " days)"}, about ${inr(est)}.`,
+                 snoozeTo: dd > 0 ? l.next_due : addDays(t, 1), snoozeLabel: dd > 0 ? "Remind on due date" : "Remind tomorrow", hidden: sn[key] > t });
+    }
+  }
+  const order = { pronote: 0, overdue: 1, due: 2 };
+  out.sort((a, b) => (b.bad - a.bad) || (order[a.kind] - order[b.kind]));
+  S.remHidden = out.filter(r => r.hidden).length;
+  return out.filter(r => !r.hidden);
+}
+function remindersHTML() {
+  if (!S.rem.length) return `<div class="empty">No reminders right now.${S.remHidden ? ` ${S.remHidden} reminder(s) will come back on their set date.` : ""}</div>`;
+  return `<div class="cards">${S.rem.map((r, i) => `<div class="card rem ${r.bad ? "bad" : ""}">
+    <div class="top"><div><div class="title">${esc(r.title)} · ${esc(r.loan.party_name)}</div><div class="sub">${esc(r.text)}</div></div></div>
+    <div class="actions">
+      ${r.kind === "pronote" ? `<button class="btn small" data-renew="${r.loan.id}">Record renewal</button>` : `<button class="btn small" data-receipt="${r.loan.id}">+ Receipt</button>`}
+      <button class="btn small light" data-snooze="${i}">${esc(r.snoozeLabel)}</button>
+      <button class="btn small light" data-stmt="${r.loan.party_id}">Statement</button>
+    </div></div>`).join("")}</div>
+    ${S.remHidden ? `<p class="muted" style="font-size:12px">${S.remHidden} more reminder(s) set aside until their reminder date.</p>` : ""}`;
+}
+function bindReminders(el) {
+  el.querySelectorAll("[data-snooze]").forEach(b => b.onclick = async () => {
+    const r = S.rem[Number(b.dataset.snooze)];
+    try { await api("/api/snooze", { key: r.key, until: r.snoozeTo }); toast("Will remind again on " + dt(r.snoozeTo)); load(); } catch (e) { toast(e.message); }
+  });
+  el.querySelectorAll("[data-renew]").forEach(b => b.onclick = () => loanForm(S.data.loans.find(l => l.id == b.dataset.renew), true));
+}
+
+// ------------------------------------------------------------ dashboard
+function viewDashboard(el) {
+  const D = S.data, d = D.dashboard;
+  const active = D.loans.filter(l => !l.closed);
+  const attention = active.filter(l => l.interest_status === "Overdue" || ["Renew pro-note", "Time-barred", "Pro-note date missing"].includes(l.pronote_status))
+    .sort((a, b) => (b.interest_overdue - a.interest_overdue));
+  const asOn = new Date(d.as_on);
+  const upcoming = active.filter(l => l.next_due && (new Date(l.next_due) - asOn) / 864e5 <= 30)
+    .sort((a, b) => a.next_due.localeCompare(b.next_due));
+  const flagged = D.loans.filter(l => l.flags.length).map(l => ({ when: l.date_given, who: l.party_name, what: l.code, flags: l.flags }))
+    .concat(D.receipts.filter(r => r.flags.length).map(r => ({ when: r.date, who: r.party_name, what: r.loan_code + " receipt", flags: r.flags })));
+
+  const lb = D.settings.last_backup_at;
+  const needBackup = LOCAL && (D.parties.length || D.loans.length) && (!lb || (Date.now() - new Date(lb).getTime()) / 864e5 > 7);
+  el.innerHTML = `
+    ${needBackup ? `<div class="flag" style="margin:0 0 12px;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+      <span><b>Backup reminder:</b> ${lb ? "last backup was on " + dt(lb) : "no backup taken yet"}. Data on this phone is lost if the browser data is cleared.</span>
+      <button class="btn small" id="bkNow">Backup now</button></div>` : ""}
+    <h3 id="reminders" style="margin-top:0">Reminders${S.rem.length ? ` (${S.rem.length})` : ""}</h3>
+    ${remindersHTML()}
+    <h3>Summary</h3>
+    <div class="kpis">
+      ${kpi("Principal outstanding", inr(d.principal_os))}
+      ${kpi("Interest outstanding", inr(d.interest_os))}
+      ${kpi("Interest overdue", inr(d.interest_overdue), d.interest_overdue > 0 ? "bad" : "")}
+      ${kpi("Total receivable", inr(d.total_due))}
+      ${kpi("Active loans", d.active_loans + " <span class='muted' style='font-size:13px'>/ " + d.parties + " parties</span>")}
+      ${kpi("Loans with interest overdue", d.overdue_count, d.overdue_count ? "bad" : "")}
+      ${kpi("Pro-notes to renew", d.renew_count, d.renew_count ? "warn" : "")}
+      ${kpi("Time-barred pro-notes", d.barred_count, d.barred_count ? "bad" : "")}
+    </div>
+
+    <h3>Interest due in the next 30 days</h3>
+    ${upcoming.length ? `<div class="tablewrap"><table>
+      <tr><th>Due date</th><th>Party</th><th>Loan</th><th class="n">Principal o/s</th><th class="n">Rate</th><th>Frequency</th><th>Status</th></tr>
+      ${upcoming.map(l => `<tr><td>${dt(l.next_due)}</td><td>${esc(l.party_name)}</td><td>${esc(l.code)}</td><td class="n">${inr(l.principal_os)}</td>
+        <td class="n">${pct(l.rate)}</td><td>${esc(l.frequency)}</td><td>${pill(l.interest_status)}</td></tr>`).join("")}
+    </table></div>` : `<div class="empty">No interest falls due in the next 30 days.</div>`}
+
+    <h3>${esc(d.fy_label)} (from ${dt(d.fy_start)} to as-on date)</h3>
+    <div class="kpis">
+      ${kpi("Interest income accrued", inr(d.fy_interest_accrued))}
+      ${kpi("Interest received (gross)", inr(d.fy_interest_received))}
+      ${kpi("TDS deducted by parties", inr(d.fy_tds))}
+      ${kpi("Penal interest / charges received", inr(d.fy_other_received))}
+    </div>
+
+    ${flagged.length ? `<h3>Cash transaction checks</h3><div class="section">
+      ${flagged.map(f => `<div style="margin-bottom:8px"><b>${dt(f.when)}</b> · ${esc(f.who)} · ${esc(f.what)}<div class="flag">${f.flags.map(esc).join("<br>")}</div></div>`).join("")}
+    </div>` : ""}`;
+  if (needBackup) $("#bkNow").onclick = exportAll;
+  bindReminders(el);
+  bindLoanButtons(el);
+}
+function kpi(l, v, cls) { return `<div class="kpi ${cls || ""}"><div class="l">${l}</div><div class="v">${v}</div></div>`; }
+
+// ------------------------------------------------------------ parties
+function viewParties(el) {
+  const q = (S.q.parties || "").toLowerCase();
+  const list = S.data.parties.filter(p => !q || [p.code, p.name, p.mobile, p.pan, p.address].join(" ").toLowerCase().includes(q));
+  el.innerHTML = `
+    <div class="toolbar"><input type="search" id="q" placeholder="Search name, mobile, PAN" value="${esc(S.q.parties || "")}">
+      <button class="btn" id="add">+ Add party</button></div>
+    ${list.length ? `<div class="cards">${list.map(p => `
+      <div class="card">
+        <div class="top"><div><div class="title">${esc(p.name)}</div><div class="sub">${esc(p.code)}${p.mobile ? " · " + esc(p.mobile) : ""}${p.pan ? " · PAN " + esc(p.pan) : ""}</div></div>
+          ${p.alerts ? `<span class="pill bad">${p.alerts} alert${p.alerts > 1 ? "s" : ""}</span>` : p.active_loans ? `<span class="pill ok">${p.active_loans} active</span>` : `<span class="pill grey">No active loan</span>`}</div>
+        <div class="grid2">
+          <div class="k">Principal o/s</div><div class="n">${inr(p.principal_os)}</div>
+          <div class="k">Interest o/s</div><div class="n">${inr(p.interest_os)}</div>
+          <div class="k">Interest overdue</div><div class="n">${inr(p.interest_overdue)}</div>
+          <div class="k"><b>Total due</b></div><div class="n"><b>${inr(p.total_due)}</b></div>
+        </div>
+        <div class="actions">
+          <button class="btn small" data-stmt="${p.id}">Statement</button>
+          <button class="btn small light" data-newloan="${p.id}">+ Loan</button>
+          <button class="btn small light" data-edit="${p.id}">Edit</button>
+        </div>
+      </div>`).join("")}</div>` : `<div class="empty">${S.data.parties.length ? "No party matches your search." : "No parties yet. Add the first borrower."}</div>`}`;
+  bindSearch("parties");
+  $("#add").onclick = () => partyForm();
+  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => partyForm(S.data.parties.find(p => p.id == b.dataset.edit)));
+  el.querySelectorAll("[data-stmt]").forEach(b => b.onclick = () => { S.stmtParty = b.dataset.stmt; S.tab = "statement"; render(); });
+  el.querySelectorAll("[data-newloan]").forEach(b => b.onclick = () => loanForm({ party_id: Number(b.dataset.newloan) }));
+}
+
+function bindSearch(key) {
+  const i = $("#q");
+  i.oninput = () => { S.q[key] = i.value; const pos = i.selectionStart; render(); const j = $("#q"); j.focus(); j.setSelectionRange(pos, pos); };
+}
+
+// ------------------------------------------------------------ loans
+function loanCard(l) {
+  return `<div class="card">
+    <div class="top"><div><div class="title">${esc(l.party_name)}</div>
+      <div class="sub">${esc(l.code)} · ${inr(l.amount)} on ${dt(l.date_given)} · ${pct(l.rate)} p.a. ${esc(l.frequency)}</div></div>
+      <div style="text-align:right">${pill(l.interest_status)}</div></div>
+    <div class="grid2">
+      <div class="k">Principal o/s</div><div class="n">${inr(l.principal_os)}</div>
+      <div class="k">Interest accrued</div><div class="n">${inr(l.interest_accrued)}</div>
+      <div class="k">Interest received</div><div class="n">${inr(l.interest_received)}</div>
+      <div class="k">Interest o/s</div><div class="n">${inr(l.interest_os)}</div>
+      <div class="k">Interest overdue</div><div class="n" style="${l.interest_overdue > 0 ? "color:var(--bad);font-weight:600" : ""}">${inr(l.interest_overdue)}</div>
+      <div class="k">Next interest due</div><div class="n">${dt(l.next_due)}</div>
+      <div class="k">Pro-note valid till</div><div class="n">${dt(l.limitation_expiry)}${l.days_left != null && !l.closed ? ` <span class="muted">(${l.days_left} days)</span>` : ""}</div>
+      <div class="k">Pro-note status</div><div class="n">${pill(l.pronote_status)}</div>
+    </div>
+    ${l.flags.map(f => `<div class="flag">${esc(f)}</div>`).join("")}
+    <div class="actions">
+      <button class="btn small" data-receipt="${l.id}">+ Receipt</button>
+      <button class="btn small light" data-editloan="${l.id}">Edit loan</button>
+      <button class="btn small light" data-stmt="${l.party_id}">Statement</button>
+    </div></div>`;
+}
+
+function viewLoans(el) {
+  const q = (S.q.loans || "").toLowerCase();
+  const f = S.loanFilter;
+  const list = S.data.loans.filter(l => {
+    if (q && ![l.code, l.party_name, l.party_code, l.remarks].join(" ").toLowerCase().includes(q)) return false;
+    if (f === "active") return !l.closed;
+    if (f === "overdue") return l.interest_status === "Overdue";
+    if (f === "pronote") return ["Renew pro-note", "Time-barred", "Pro-note date missing"].includes(l.pronote_status);
+    if (f === "closed") return l.closed;
+    return true;
+  });
+  el.innerHTML = `
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="Search party or loan ID" value="${esc(S.q.loans || "")}">
+      <select id="flt">
+        ${[["active", "Active loans"], ["overdue", "Interest overdue"], ["pronote", "Pro-note action needed"], ["closed", "Closed loans"], ["all", "All loans"]]
+          .map(([k, l]) => `<option value="${k}" ${f === k ? "selected" : ""}>${l}</option>`).join("")}
+      </select>
+      <button class="btn" id="add">+ Add loan</button>
+    </div>
+    ${list.length ? `<div class="cards">${list.map(loanCard).join("")}</div>` : `<div class="empty">No loans in this list.</div>`}`;
+  bindSearch("loans");
+  $("#flt").onchange = e => { S.loanFilter = e.target.value; render(); };
+  $("#add").onclick = () => loanForm();
+  bindLoanButtons(el);
+}
+function bindLoanButtons(el) {
+  el.querySelectorAll("[data-receipt]").forEach(b => b.onclick = () => receiptForm({ loan_id: Number(b.dataset.receipt) }));
+  el.querySelectorAll("[data-editloan]").forEach(b => b.onclick = () => loanForm(S.data.loans.find(l => l.id == b.dataset.editloan)));
+  el.querySelectorAll("[data-stmt]").forEach(b => b.onclick = () => { S.stmtParty = b.dataset.stmt; S.tab = "statement"; render(); });
+}
+
+// ------------------------------------------------------------ receipts
+function viewReceipts(el) {
+  const q = (S.q.receipts || "").toLowerCase();
+  const list = S.data.receipts.filter(r => !q || [r.loan_code, r.party_name, r.nature, r.mode, r.ref, r.remarks, dt(r.date)].join(" ").toLowerCase().includes(q))
+    .slice().reverse();
+  el.innerHTML = `
+    <div class="toolbar"><input type="search" id="q" placeholder="Search party, loan, nature, cheque no" value="${esc(S.q.receipts || "")}">
+      <button class="btn" id="add">+ Add receipt</button></div>
+    ${list.length ? `<div class="tablewrap"><table>
+      <tr><th>Date</th><th>Party</th><th>Loan</th><th>Nature</th><th class="n">Amount recd</th><th class="n">TDS</th><th>Mode</th><th>Ref no</th><th>Written ack</th><th></th></tr>
+      ${list.map(r => `<tr>
+        <td>${dt(r.date)}</td><td>${esc(r.party_name)}</td><td>${esc(r.loan_code)}</td><td>${esc(r.nature)}</td>
+        <td class="n">${inr(r.amount)}</td><td class="n">${r.tds ? inr(r.tds) : "-"}</td><td>${esc(r.mode || "")}</td><td>${esc(r.ref || "")}</td>
+        <td>${r.ack ? "Yes" : "No"}</td><td>${r.flags.length ? `<span class="pill warn" title="${esc(r.flags.join("; "))}">Check</span> ` : ""}<button class="btn small light" data-edit="${r.id}">Edit</button></td></tr>`).join("")}
+    </table></div>` : `<div class="empty">${S.data.receipts.length ? "No receipt matches your search." : "No receipts yet."}</div>`}`;
+  bindSearch("receipts");
+  $("#add").onclick = () => receiptForm();
+  el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => receiptForm(S.data.receipts.find(r => r.id == b.dataset.edit)));
+}
+
+// ------------------------------------------------------------ statement
+function viewStatement(el) {
+  const D = S.data;
+  const opts = D.parties.map(p => `<option value="${p.id}" ${String(p.id) === String(S.stmtParty) ? "selected" : ""}>${esc(p.name)} (${esc(p.code)})</option>`).join("");
+  const p = D.parties.find(x => String(x.id) === String(S.stmtParty));
+  let body = `<div class="empty">Choose a party to see the statement.</div>`;
+  if (p) {
+    const loans = D.loans.filter(l => l.party_id === p.id);
+    const ids = new Set(loans.map(l => l.id));
+    const rows = [];
+    loans.forEach(l => rows.push({ date: l.date_given, part: `Loan ${l.code} given (${l.mode || "-"}) @ ${pct(l.rate)} p.a., ${l.frequency}`, dr: l.amount, cr: 0, prin: l.amount }));
+    D.receipts.filter(r => ids.has(r.loan_id) && r.date <= D.dashboard.as_on).forEach(r => rows.push({
+      date: r.date, part: `${r.nature} received – ${r.loan_code}${r.mode ? " (" + r.mode + (r.ref ? " " + r.ref : "") + ")" : ""}${r.tds ? `, TDS ${inr(r.tds)}` : ""}`,
+      dr: 0, cr: r.amount + (r.tds || 0), prin: r.nature === "Principal" ? -r.amount : 0 }));
+    rows.sort((a, b) => a.date.localeCompare(b.date) || (b.dr - a.dr));
+    let bal = 0;
+    rows.forEach(r => { bal += r.prin; r.bal = bal; });
+
+    body = `
+      <div class="section">
+        <div class="print-only"><h2>${esc(D.settings.business_name)}</h2></div>
+        <div class="stmt-head"><div><h2 style="margin:0">${esc(p.name)} <span class="muted" style="font-weight:400">${esc(p.code)}</span></h2>
+          <div class="muted">${[p.guardian && "C/o " + p.guardian, p.address, p.mobile, p.pan && "PAN " + p.pan].filter(Boolean).map(esc).join(" · ")}</div>
+          ${p.guarantor ? `<div class="muted">Guarantor: ${esc(p.guarantor)}</div>` : ""}</div>
+          <div class="muted">Statement as on ${dt(D.dashboard.as_on)}</div></div>
+        <div class="kpis" style="margin-top:12px">
+          ${kpi("Total lent", inr(p.amount))}${kpi("Principal received", inr(p.principal_received))}
+          ${kpi("Principal outstanding", inr(p.principal_os))}${kpi("Interest accrued", inr(p.interest_accrued))}
+          ${kpi("Interest received (incl. TDS)", inr(p.interest_received))}${kpi("Interest outstanding", inr(p.interest_os), p.interest_overdue > 0 ? "bad" : "")}
+          ${kpi("Total due", inr(p.total_due))}
+        </div>
+      </div>
+      <h3>Loans</h3>
+      <div class="tablewrap"><table>
+        <tr><th>Loan</th><th>Date given</th><th class="n">Amount</th><th class="n">Rate</th><th>Frequency</th><th>Pro-note date</th><th class="n">Principal o/s</th>
+          <th class="n">Interest o/s</th><th class="n">Overdue</th><th>Next due</th><th>Pro-note valid till</th><th>Status</th></tr>
+        ${loans.map(l => `<tr><td>${esc(l.code)}</td><td>${dt(l.date_given)}</td><td class="n">${inr(l.amount)}</td><td class="n">${pct(l.rate)}</td>
+          <td>${esc(l.frequency)}</td><td>${dt(l.pronote_date)}</td><td class="n">${inr(l.principal_os)}</td><td class="n">${inr(l.interest_os)}</td>
+          <td class="n">${inr(l.interest_overdue)}</td><td>${dt(l.next_due)}</td><td>${dt(l.limitation_expiry)}</td>
+          <td>${pill(l.interest_status)} ${l.pronote_status !== "OK" && l.pronote_status !== "Closed" ? pill(l.pronote_status) : ""}</td></tr>`).join("")}
+      </table></div>
+      <h3>Ledger (all transactions)</h3>
+      <div class="tablewrap"><table>
+        <tr><th>Date</th><th>Particulars</th><th class="n">Given</th><th class="n">Received</th><th class="n">Principal balance</th></tr>
+        ${rows.map(r => `<tr><td>${dt(r.date)}</td><td style="white-space:normal;min-width:200px">${esc(r.part)}</td><td class="n">${r.dr ? inr(r.dr) : ""}</td>
+          <td class="n">${r.cr ? inr(r.cr) : ""}</td><td class="n">${inr(r.bal)}</td></tr>`).join("")}
+        <tr class="total"><td></td><td>Total</td><td class="n">${inr(rows.reduce((a, r) => a + r.dr, 0))}</td><td class="n">${inr(rows.reduce((a, r) => a + r.cr, 0))}</td><td class="n">${inr(bal)}</td></tr>
+      </table></div>
+      <p class="muted" style="font-size:12px">Interest is simple interest on the daily reducing principal, ${esc(D.settings.day_basis)}-day year. Interest received includes TDS deducted by the party.</p>`;
+  }
+  el.innerHTML = `
+    <div class="toolbar"><select id="party"><option value="">Choose party…</option>${opts}</select>
+      ${p ? `<button class="btn light" id="print">Print / Save PDF</button>` : ""}</div>
+    ${body}`;
+  $("#party").onchange = e => { S.stmtParty = e.target.value; render(); };
+  if (p) $("#print").onclick = () => window.print();
+}
+
+// ------------------------------------------------------------ settings
+function viewSettings(el) {
+  const s = S.data.settings;
+  el.innerHTML = `
+    <div class="section"><h2>Business and calculation</h2>
+      <form id="setForm"><div class="fields">
+        <div class="field full"><label>Business name (shown on top and on statements)</label><input name="business_name" value="${esc(s.business_name)}"></div>
+        <div class="field"><label>Calculate as on date</label><input type="date" name="as_on_date" value="${esc(s.as_on_date)}">
+          <div class="hint">Leave blank to use today. Set 31-03 for year-end figures.</div></div>
+        <div class="field"><label>Days in a year for interest</label><select name="day_basis">
+          ${["365", "360"].map(v => `<option ${s.day_basis === v ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        <div class="field"><label>Remind this many days before interest due date</label><input type="number" min="0" name="due_alert_days" value="${esc(s.due_alert_days)}"></div>
+        <div class="field"><label>Start pro-note reminders this many days before expiry (repeats weekly)</label><input type="number" min="0" name="pronote_warn_days" value="${esc(s.pronote_warn_days)}"></div>
+      </div><div class="err" id="setErr"></div><button class="btn" style="margin-top:8px">Save settings</button></form>
+    </div>
+
+    <div class="section"><h2>Reminders on the phone</h2>
+      <p class="muted">Reminders always show on the Dashboard and on the 🔔 at the top whenever the tracker is opened. To get alerts even when the tracker is closed:</p>
+      <p><b>1. Add to phone calendar (works on every phone, even offline).</b> Creates calendar alerts: pro-note renewal every week from ${esc(S.data.settings.pronote_warn_days)} days before expiry, and each interest due date (alert 1 day before and on the day). Repeat this after adding or renewing loans.</p>
+      <div class="field check"><input type="checkbox" id="icsNames"><label for="icsNames">Show party names in calendar (leave off if the phone calendar syncs to Google/iCloud; only loan IDs like L001 are used then)</label></div>
+      <div class="toolbar" style="margin-top:8px"><button class="btn" id="icsBtn">Download calendar reminders (.ics)</button></div>
+      ${LOCAL ? `<p style="margin-top:14px"><b>2. App notifications (Android, installed app only).</b> The phone checks about once a day in the background and shows "Loan Tracker: n reminders" without any party details. Android decides the exact timing, so keep the calendar reminders as the main alert.</p>
+      <div class="toolbar"><button class="btn light" id="notifBtn">Turn on app notifications</button><span class="muted" id="notifState"></span></div>` : ""}
+    </div>
+
+    <div class="section"><h2>Backup and move data</h2>
+      ${LOCAL
+        ? `<p class="muted">Your data is stored only inside this phone's browser. Take a backup at least once a week and keep the file safe (for example, copy it to the office PC by cable). If the browser data is cleared or the phone is lost, the backup is the only copy.</p>
+           <p class="muted">Last backup: <b>${S.data.settings.last_backup_at ? dt(S.data.settings.last_backup_at) : "never"}</b></p>`
+        : `<p class="muted">A copy of the data is saved automatically each day in the <b>backups</b> folder on the office PC. You can also take a copy now and keep it on a pen drive.</p>`}
+      <div class="toolbar">
+        <button class="btn" id="expBtn">Backup / export all data</button>
+        <button class="btn light" id="impBtn">Restore / import data</button>
+        <input type="file" id="impFile" accept=".ltbak,.json,application/json,application/octet-stream" style="display:none">
+      </div>
+      <p class="muted" style="font-size:13px">The backup file is locked with a password you choose. The same file can be imported on the PC version or the phone version, so data never has to be typed again. Importing <b>replaces</b> all data on this device.</p>
+      <div class="toolbar">
+        ${LOCAL ? "" : `<a class="btn light" href="/api/backup">Database copy (.db)</a>`}
+        <button class="btn light" data-csv="parties">Parties (Excel CSV)</button>
+        <button class="btn light" data-csv="loans">Loans (Excel CSV)</button>
+        <button class="btn light" data-csv="receipts">Receipts (Excel CSV)</button>
+      </div>
+    </div>
+
+    <div class="section"><h2>Change password</h2>
+      <form id="pwForm"><div class="fields">
+        <div class="field"><label>Current password</label><input type="password" name="old" autocomplete="current-password"></div>
+        <div class="field"><label>New password</label><input type="password" name="new" autocomplete="new-password"></div>
+      </div><div class="err" id="pwErr"></div><button class="btn" style="margin-top:8px">Change password</button></form>
+    </div>
+
+    <div class="section"><h2>How the figures are worked out</h2>
+      <ul class="muted" style="padding-left:18px;margin:0">
+        <li>Interest is simple interest on the principal outstanding each day. A principal receipt reduces interest from that date.</li>
+        <li>Interest due dates fall every month, quarter, half-year or year from the date the loan was given. "Overdue" means interest up to the last due date is not fully received.</li>
+        <li>Interest received includes TDS deducted by the party.</li>
+        <li>Pro-note validity is 3 years from the latest of: pro-note date, written acknowledgement of debt (Sec 18, Limitation Act), or a receipt marked "written acknowledgement taken" (Sec 19). This is a reminder only; check the documents before relying on it.</li>
+        <li>Cash checks flag loans given in cash of ₹20,000 or more (Sec 269SS), cash repayment of principal of ₹20,000 or more (Sec 269T) and cash receipts of ₹2 lakh or more (Sec 269ST).</li>
+      </ul>
+    </div>
+    <button class="btn danger" id="logout">Log out</button>`;
+  $("#setForm").onsubmit = async e => {
+    e.preventDefault();
+    try { await api("/api/settings", Object.fromEntries(new FormData(e.target))); toast("Settings saved"); load(); }
+    catch (err) { $("#setErr").textContent = err.message; }
+  };
+  $("#pwForm").onsubmit = async e => {
+    e.preventDefault();
+    try { await api("/api/change-password", Object.fromEntries(new FormData(e.target))); e.target.reset(); toast("Password changed"); }
+    catch (err) { $("#pwErr").textContent = err.message; }
+  };
+  $("#icsBtn").onclick = () => downloadICS($("#icsNames").checked);
+  if (LOCAL) { $("#notifBtn").onclick = enableNotifications; notifState(); }
+  el.querySelectorAll("[data-csv]").forEach(b => b.onclick = () => downloadCSV(b.dataset.csv));
+  $("#expBtn").onclick = exportAll;
+  $("#impBtn").onclick = () => $("#impFile").click();
+  $("#impFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) importAll(f); };
+  $("#logout").onclick = async () => { await api("/api/logout", {}); showLogin(false); };
+}
+
+// ------------------------------------------------------------ calendar file + notifications
+function downloadICS(withNames) {
+  const D = S.data, t = D.dashboard.as_on, warn = Number(D.settings.pronote_warn_days || 30);
+  const fm = { "Monthly": 1, "Quarterly": 3, "Half-yearly": 6, "Yearly": 12 };
+  const ics = v => String(v).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  const d8 = iso => iso.replace(/-/g, "");
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").slice(0, 15) + "Z";
+  const who = l => withNames ? ` – ${l.party_name}` : "";
+  const ev = [];
+  for (const l of D.loans) {
+    if (l.closed) continue;
+    if (l.limitation_expiry && l.days_left >= 0) {
+      let start = addDays(l.limitation_expiry, -warn);
+      if (start < t) start = t;
+      ev.push(["BEGIN:VEVENT", `UID:pn-${l.code}-${d8(l.limitation_expiry)}@loan-tracker`, `DTSTAMP:${stamp}`,
+        `DTSTART:${d8(start)}T100000`, "DURATION:PT15M", `RRULE:FREQ=WEEKLY;UNTIL=${d8(l.limitation_expiry)}T235959`,
+        `SUMMARY:${ics("Pro-note renewal " + l.code + who(l))}`,
+        `DESCRIPTION:${ics("Pro-note / acknowledgement for " + l.code + " expires on " + dt(l.limitation_expiry) + ". Get it renewed and record the date in Loan Tracker.")}`,
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Pro-note renewal", "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"].join("\r\n"));
+    }
+    if (l.next_due) {
+      const f = fm[l.frequency] || 1;
+      ev.push(["BEGIN:VEVENT", `UID:int-${l.code}-${d8(l.date_given)}@loan-tracker`, `DTSTAMP:${stamp}`,
+        `DTSTART:${d8(l.next_due)}T100000`, "DURATION:PT15M", `RRULE:FREQ=MONTHLY;INTERVAL=${f};COUNT=${Math.max(2, Math.ceil(24 / f))}`,
+        `SUMMARY:${ics("Interest due " + l.code + who(l))}`,
+        `DESCRIPTION:${ics(l.frequency + " interest due on " + l.code + ". Record the receipt in Loan Tracker.")}`,
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Interest due tomorrow", "TRIGGER:-P1D", "END:VALARM",
+        "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:Interest due today", "TRIGGER:PT0M", "END:VALARM", "END:VEVENT"].join("\r\n"));
+    }
+  }
+  if (!ev.length) { toast("No active loans to remind about"); return; }
+  const text = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Loan Tracker//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Loan Tracker"].concat(ev, ["END:VCALENDAR"]).join("\r\n") + "\r\n";
+  saveFile(`loan-tracker-reminders-${todayISO()}.ics`, text, "text/calendar");
+  toast("Calendar file saved. Open it to add the reminders.");
+}
+function notifState() {
+  const el = $("#notifState"); if (!el) return;
+  if (!("Notification" in window)) { el.textContent = "Not supported on this phone/browser."; return; }
+  el.textContent = Notification.permission === "granted" ? "On" : Notification.permission === "denied" ? "Blocked in phone settings" : "Off";
+}
+async function enableNotifications() {
+  try {
+    if (!("Notification" in window) || !navigator.serviceWorker) throw new Error("This phone/browser does not support app notifications. Use the calendar reminders.");
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error("Notifications were not allowed.");
+    const reg = await navigator.serviceWorker.ready;
+    let bg = false;
+    if ("periodicSync" in reg) {
+      try { await reg.periodicSync.register("lt-reminders", { minInterval: 12 * 3600 * 1000 }); bg = true; } catch (e) {}
+    }
+    const n = S.rem.length;
+    reg.showNotification("Loan Tracker", { body: n ? `${n} reminder(s) today. Open the app to see them.` : "Notifications are on.", tag: "lt-reminders", icon: "icon-192.png" });
+    alertBox(bg ? "Notifications are on. The phone will check about once a day in the background." :
+      "Notifications are allowed, but this phone does not allow background checks for web apps. You will see reminders when you open the app. Please use the calendar reminders for alerts.");
+    notifState();
+  } catch (e) { alertBox(e.message); }
+}
+
+// ------------------------------------------------------------ backup files
+const B64 = {
+  enc: buf => { let s = ""; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); },
+  dec: str => Uint8Array.from(atob(str), c => c.charCodeAt(0)),
+};
+async function deriveKey(pw, salt) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 250000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+async function encryptJSON(obj, pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(pw, salt);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(obj)));
+  return JSON.stringify({ format: "loan-tracker-encrypted", version: 1, salt: B64.enc(salt), iv: B64.enc(iv), data: B64.enc(ct) });
+}
+async function decryptJSON(text, askPw) {
+  let o;
+  try { o = JSON.parse(text); } catch (e) { throw new Error("This is not a Loan Tracker backup file"); }
+  if (o.format === "loan-tracker") return o;
+  if (o.format !== "loan-tracker-encrypted") throw new Error("This is not a Loan Tracker backup file");
+  const pw = await askPw();
+  if (pw == null) return null;
+  try {
+    const key = await deriveKey(pw, B64.dec(o.salt));
+    const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: B64.dec(o.iv) }, key, B64.dec(o.data));
+    return JSON.parse(new TextDecoder().decode(pt));
+  } catch (e) { throw new Error("Wrong backup password, or the file is damaged"); }
+}
+function saveFile(name, text, type) {
+  const blob = new Blob([text], { type: type || "application/octet-stream" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+function askPassword(title, confirmIt) {
+  return new Promise(resolve => {
+    const f = $("#dlgForm"), dlg = $("#dlg");
+    f.innerHTML = `<h2>${esc(title)}</h2>
+      <p class="muted" style="margin-top:0">${confirmIt ? "Choose a password for this backup file. You will need it to restore. Keep it safe: without it the file cannot be opened." : "Enter the password used when this backup was made."}</p>
+      <div class="field"><label>Backup password</label><input type="password" id="bp1" autocomplete="new-password"></div>
+      ${confirmIt ? `<div class="field" style="margin-top:10px"><label>Confirm password</label><input type="password" id="bp2" autocomplete="new-password"></div>` : ""}
+      <div class="err" id="bpErr"></div>
+      <div class="dlg-actions"><div class="right"><button type="button" class="btn light" id="bpCancel">Cancel</button><button class="btn">OK</button></div></div>`;
+    let done = false;
+    const finish = v => { if (!done) { done = true; dlg.close(); resolve(v); } };
+    $("#bpCancel").onclick = () => finish(null);
+    dlg.onclose = () => finish(null);
+    f.onsubmit = e => {
+      e.preventDefault();
+      const p1 = $("#bp1").value;
+      if (confirmIt && p1.length < 6) { $("#bpErr").textContent = "Use at least 6 characters"; return; }
+      if (confirmIt && p1 !== $("#bp2").value) { $("#bpErr").textContent = "Passwords do not match"; return; }
+      finish(p1);
+    };
+    dlg.showModal(); $("#bp1").focus();
+  });
+}
+async function exportAll() {
+  try {
+    if (!window.crypto || !crypto.subtle) throw new Error("This browser cannot lock the file here. Open the tracker as http://localhost:8765 on the PC, or use the installed phone app.");
+    const pw = await askPassword("Backup / export all data", true);
+    if (pw == null) return;
+    const data = await api("/api/export-all");
+    const text = await encryptJSON(data, pw);
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+    saveFile(`loan-tracker-${LOCAL ? "phone" : "pc"}-${stamp}.ltbak`, text);
+    await api("/api/backup-done", {});
+    toast("Backup file saved");
+    await load();
+  } catch (e) { alertBox(e.message); }
+}
+async function importAll(file) {
+  try {
+    const text = await file.text();
+    if (!window.crypto || !crypto.subtle) throw new Error("This browser cannot open locked files here. Open the tracker as http://localhost:8765 on the PC, or use the installed phone app.");
+    const data = await decryptJSON(text, () => askPassword("Restore / import data", false));
+    if (!data) return;
+    const n = `${(data.parties || []).length} parties, ${(data.loans || []).length} loans, ${(data.receipts || []).length} receipts`;
+    if (!confirm(`Import ${n} (exported ${dt((data.exported_at || "").slice(0, 10))})?\n\nThis REPLACES all data now on this device.`)) return;
+    await api("/api/import", data);
+    toast("Data imported");
+    await load();
+  } catch (e) { alertBox(e.message); }
+}
+function alertBox(msg) { toast(msg); setTimeout(() => alert(msg), 50); }
+function downloadCSV(kind) {
+  if (!LOCAL) { location.href = `/api/export/${kind}.csv`; return; }
+  const cols = {
+    parties: ["code", "name", "guardian", "address", "mobile", "pan", "guarantor", "active_loans", "amount", "principal_received", "principal_os",
+              "interest_accrued", "interest_received", "interest_os", "interest_overdue", "total_due", "remarks"],
+    loans: ["code", "party_code", "party_name", "date_given", "amount", "mode", "rate", "frequency", "pronote_date", "ack_date", "principal_received",
+            "principal_os", "interest_accrued", "interest_received", "tds_total", "interest_os", "interest_overdue", "total_due", "last_due", "next_due",
+            "interest_status", "limitation_expiry", "days_left", "pronote_status", "remarks"],
+    receipts: ["date", "loan_code", "party_name", "amount", "tds", "nature", "mode", "ref", "ack", "remarks"],
+  }[kind];
+  const q = v => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const lines = [cols.join(",")].concat(S.data[kind].map(r => cols.map(c => q(r[c])).join(",")));
+  saveFile(`${kind}-${todayISO()}.csv`, "\ufeff" + lines.join("\r\n"), "text/csv");
+}
+
+// ------------------------------------------------------------ forms
+function openForm(title, fields, values, onSave, onDelete) {
+  const f = $("#dlgForm");
+  values = values || {};
+  f.innerHTML = `<h2>${esc(title)}</h2><div class="fields">${fields.map(x => fieldHTML(x, values[x.name])).join("")}</div>
+    <div class="err" id="formErr"></div>
+    <div class="dlg-actions">${onDelete ? `<button type="button" class="btn danger" id="del">Delete</button>` : ""}
+      <div class="right"><button type="button" class="btn light" id="cancel">Cancel</button><button class="btn" id="save">Save</button></div></div>`;
+  const dlg = $("#dlg");
+  $("#cancel").onclick = () => dlg.close();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const data = {};
+    fields.forEach(x => {
+      const i = f.elements[x.name];
+      data[x.name] = x.type === "check" ? i.checked : i.value;
+    });
+    if (values.id) data.id = values.id;
+    try { await onSave(data); dlg.close(); await load(); toast("Saved"); }
+    catch (err) { $("#formErr").textContent = err.message; }
+  };
+  if (onDelete) $("#del").onclick = async () => {
+    if (!confirm("Delete this entry? This cannot be undone.")) return;
+    try { await onDelete(); dlg.close(); await load(); toast("Deleted"); }
+    catch (err) { $("#formErr").textContent = err.message; }
+  };
+  fields.forEach(x => { if (x.onInput) { const i = f.elements[x.name]; i.addEventListener("input", () => x.onInput(i, f)); x.onInput(i, f); } });
+  dlg.showModal();
+}
+function fieldHTML(x, v) {
+  v = v == null ? (x.default != null ? x.default : "") : v;
+  const cls = "field" + (x.full ? " full" : "") + (x.type === "check" ? " check" : "");
+  if (x.type === "check") return `<div class="${cls} full"><input type="checkbox" id="f_${x.name}" name="${x.name}" ${v ? "checked" : ""}><label for="f_${x.name}">${esc(x.label)}</label></div>`;
+  let input;
+  if (x.type === "select") {
+    input = `<select name="${x.name}">${x.blank !== false ? `<option value="">Select…</option>` : ""}${x.options.map(o => {
+      const [val, lab] = Array.isArray(o) ? o : [o, o];
+      return `<option value="${esc(val)}" ${String(val) === String(v) ? "selected" : ""}>${esc(lab)}</option>`; }).join("")}</select>`;
+  } else if (x.type === "textarea") {
+    input = `<textarea name="${x.name}" rows="2">${esc(v)}</textarea>`;
+  } else {
+    input = `<input name="${x.name}" type="${x.type || "text"}" ${x.type === "number" ? 'inputmode="decimal" step="any" min="0"' : ""} value="${esc(v)}" ${x.placeholder ? `placeholder="${esc(x.placeholder)}"` : ""}>`;
+  }
+  return `<div class="${cls}"><label>${esc(x.label)}</label>${input}${x.hint !== undefined ? `<div class="hint" id="h_${x.name}">${esc(x.hint)}</div>` : ""}</div>`;
+}
+
+function partyForm(p) {
+  openForm(p ? "Edit party" : "Add party", [
+    { name: "name", label: "Party name *", full: true },
+    { name: "code", label: "Party ID", placeholder: "Auto (P001…)" },
+    { name: "mobile", label: "Mobile", type: "tel" },
+    { name: "guardian", label: "Father / spouse name" },
+    { name: "pan", label: "PAN" },
+    { name: "address", label: "Address", type: "textarea", full: true },
+    { name: "guarantor", label: "Guarantor / surety", full: true },
+    { name: "remarks", label: "Remarks", type: "textarea", full: true },
+  ], p, d => api("/api/party", d), p ? () => api("/api/delete", { kind: "party", id: p.id }) : null);
+}
+
+function loanForm(l, renewal) {
+  const L = S.data.lists;
+  if (!S.data.parties.length) { toast("Add a party first"); S.tab = "parties"; render(); return; }
+  const isEdit = l && l.id;
+  openForm(renewal ? "Record renewal for " + l.code : isEdit ? "Edit loan " + l.code : "Add loan", [
+    { name: "party_id", label: "Party *", type: "select", options: S.data.parties.map(p => [p.id, `${p.name} (${p.code})`]), full: true },
+    { name: "code", label: "Loan ID", placeholder: "Auto (L001…)" },
+    { name: "date_given", label: "Date given *", type: "date", default: todayISO() },
+    { name: "amount", label: "Amount given (₹) *", type: "number" },
+    { name: "mode", label: "Paid by", type: "select", options: L.modes },
+    { name: "rate", label: "Interest rate % per year *", type: "number", hint: "",
+      onInput: (i) => { const h = $("#h_rate"); const r = parseFloat(i.value); h.textContent = r ? `= ${(r / 12).toFixed(2)}% per month (₹${(r / 12).toFixed(2)} per ₹100)` : "Example: 1.5% per month = 18% per year"; } },
+    { name: "frequency", label: "Interest payable *", type: "select", options: L.frequencies, default: "Monthly" },
+    { name: "pronote_date", label: "Promissory note date", type: "date", hint: "Usually the same as the date given" },
+    { name: "ack_date", label: "Latest written acknowledgement / renewal date", type: "date", hint: "Fill when the party signs a fresh acknowledgement or new pro-note" },
+    { name: "remarks", label: "Remarks (security, cheques held, etc.)", type: "textarea", full: true },
+  ], l, d => api("/api/loan", d), isEdit ? () => api("/api/delete", { kind: "loan", id: l.id }) : null);
+  if (renewal) { const a = $("#dlgForm").elements["ack_date"]; a.scrollIntoView({ block: "center" }); a.focus();
+    $("#h_ack_date").innerHTML = "<b>Enter the date of the new pro-note or the party's signed acknowledgement.</b> The 3 years restart from this date."; }
+}
+
+function receiptForm(r) {
+  const L = S.data.lists;
+  const active = S.data.loans.filter(l => !l.closed || (r && r.loan_id === l.id));
+  if (!S.data.loans.length) { toast("Add a loan first"); return; }
+  const isEdit = r && r.id;
+  openForm(isEdit ? "Edit receipt" : "Add receipt", [
+    { name: "loan_id", label: "Loan *", type: "select", full: true,
+      options: (active.length ? active : S.data.loans).map(l => [l.id, `${l.party_name} – ${l.code} (o/s ${inr(l.principal_os)} + int ${inr(l.interest_os)})`]) },
+    { name: "date", label: "Receipt date *", type: "date", default: todayISO() },
+    { name: "nature", label: "Nature of payment *", type: "select", options: L.natures, default: "Interest" },
+    { name: "amount", label: "Amount received (₹) *", type: "number" },
+    { name: "tds", label: "TDS deducted by party (₹)", type: "number", hint: "Only if the party deducted TDS on interest" },
+    { name: "mode", label: "Mode", type: "select", options: L.modes },
+    { name: "ref", label: "Cheque / UTR / receipt no" },
+    { name: "ack", label: "Party signed a written acknowledgement for this payment (extends pro-note validity)", type: "check" },
+    { name: "remarks", label: "Remarks", type: "textarea", full: true },
+  ], r, d => api("/api/receipt", d), isEdit ? () => api("/api/delete", { kind: "receipt", id: r.id }) : null);
+}
+
+start().catch(e => { app.innerHTML = `<div class="login"><h2>Cannot reach the tracker</h2><p>${esc(e.message)}</p><p class="muted">Check that the tracker window is running on the office PC.</p></div>`; });
+</script>
+<script>
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+</script>
+</body>
+</html>
