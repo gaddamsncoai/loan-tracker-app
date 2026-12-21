@@ -9,9 +9,11 @@
   const NATURES = ["Interest", "Principal", "Penal Interest", "Charges / Other"];
   const MODES = ["Cash", "Cheque", "NEFT", "RTGS", "IMPS", "UPI", "Adjustment"];
   const DEFAULT_SETTINGS = { business_name: "Finance Business", as_on_date: "", day_basis: "365", due_alert_days: "7",
-                             pronote_warn_days: "30", last_backup_at: "", snoozes: "{}" };
-  const EXPORT_SETTINGS = ["business_name", "as_on_date", "day_basis", "due_alert_days", "pronote_warn_days", "snoozes"];
-  const EDIT_SETTINGS = ["business_name", "as_on_date", "day_basis", "due_alert_days", "pronote_warn_days"];
+                             pronote_warn_days: "30", other_alert_days: "7",
+                             maturity_alert_days: "30", last_backup_at: "", snoozes: "{}" };
+  const MODULES = ["insurance", "deposits", "taxes", "mutualfunds", "bonds", "followups"];
+  const EDIT_SETTINGS = ["business_name", "as_on_date", "day_basis", "due_alert_days", "pronote_warn_days", "other_alert_days", "maturity_alert_days"];
+  const EXPORT_SETTINGS = EDIT_SETTINGS.concat(["snoozes"]);
 
   // ------------------------------------------------------------ storage (IndexedDB, one record)
   let DB = null;
@@ -32,6 +34,8 @@
       q.onerror = () => rej(q.error);
     });
     if (!DB) DB = { settings: Object.assign({}, DEFAULT_SETTINGS), parties: [], loans: [], receipts: [], seq: { party: 0, loan: 0, receipt: 0 } };
+    DB.records = DB.records || [];
+    DB.seq.record = DB.seq.record || 0;
     DB.settings = Object.assign({}, DEFAULT_SETTINGS, DB.settings);
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
     return DB;
@@ -116,9 +120,10 @@
       r.loan_code = l ? l.code : "?";
       r.party_id = l ? l.party_id : null;
       r.party_name = l && pmap[l.party_id] ? pmap[l.party_id].name : "?";
+      r.direction = l ? (l.direction || "given") : "given";
       r.flags = [];
       if (r.mode === "Cash" && r.nature === "Principal" && r.amount >= 20000) r.flags.push("Cash repayment of loan >= Rs 20,000: check Sec 269T");
-      if (r.mode === "Cash" && r.amount >= 200000) r.flags.push("Cash receipt >= Rs 2 lakh: check Sec 269ST");
+      if (r.mode === "Cash" && r.amount >= 200000 && r.direction === "given") r.flags.push("Cash receipt >= Rs 2 lakh: check Sec 269ST");
     }
 
     for (const l of loans) {
@@ -173,20 +178,25 @@
         fy_interest_received: r2(sum(fyRs.filter(r => r.nature === "Interest"), r => r.amount + (r.tds || 0))),
         fy_tds: r2(sum(fyRs.filter(r => r.nature === "Interest"), r => r.tds || 0)),
         fy_other_received: r2(sum(fyRs.filter(r => r.nature !== "Interest" && r.nature !== "Principal"), r => r.amount + (r.tds || 0))),
-        flags: l.mode === "Cash" && l.amount >= 20000 ? ["Loan given in cash >= Rs 20,000: check Sec 269SS"] : [],
+        direction: l.direction || "given",
+        flags: l.mode === "Cash" && l.amount >= 20000 ? [((l.direction || "given") === "given" ? "Loan given" : "Loan taken") + " in cash >= Rs 20,000: check Sec 269SS"] : [],
       });
     }
 
     const keys = ["amount", "principal_received", "principal_os", "interest_accrued", "interest_received", "interest_os",
                   "interest_overdue", "total_due", "other_received", "tds_total"];
     for (const p of parties) {
-      const pl = loans.filter(l => l.party_id === p.id);
+      const pl = loans.filter(l => l.party_id === p.id && l.direction === "given");
+      const bl = loans.filter(l => l.party_id === p.id && l.direction === "taken");
       for (const k of keys) p[k] = r2(pl.reduce((a, l) => a + l[k], 0));
+      p.borrowed_os = r2(bl.filter(l => !l.closed).reduce((a, l) => a + l.total_due, 0));
+      p.borrowings = bl.length;
       p.loan_count = pl.length;
       p.active_loans = pl.filter(l => !l.closed).length;
       p.alerts = pl.filter(l => l.interest_status === "Overdue" || ["Renew pro-note", "Time-barred"].includes(l.pronote_status)).length;
     }
-    const active = loans.filter(l => !l.closed);
+    const given = loans.filter(l => l.direction === "given"), taken = loans.filter(l => l.direction === "taken");
+    const active = given.filter(l => !l.closed), tactive = taken.filter(l => !l.closed);
     const tot = (arr, k) => r2(arr.reduce((a, l) => a + l[k], 0));
     const fy = parse(fys).y;
     const dashboard = {
@@ -198,12 +208,16 @@
       due_soon_count: active.filter(l => l.interest_status === "Due soon").length,
       renew_count: active.filter(l => l.pronote_status === "Renew pro-note").length,
       barred_count: active.filter(l => l.pronote_status === "Time-barred").length,
-      fy_interest_accrued: tot(loans, "fy_interest_accrued"), fy_interest_received: tot(loans, "fy_interest_received"),
-      fy_tds: tot(loans, "fy_tds"), fy_other_received: tot(loans, "fy_other_received"),
+      fy_interest_accrued: tot(given, "fy_interest_accrued"), fy_interest_received: tot(given, "fy_interest_received"),
+      fy_tds: tot(given, "fy_tds"), fy_other_received: tot(given, "fy_other_received"),
+      borrow_active: tactive.length, borrow_principal_os: tot(tactive, "principal_os"), borrow_interest_os: tot(tactive, "interest_os"),
+      borrow_interest_overdue: tot(tactive, "interest_overdue"), borrow_total_due: tot(tactive, "total_due"),
+      fy_interest_expense: tot(taken, "fy_interest_accrued"),
       compliance_flags: loans.reduce((a, l) => a + l.flags.length, 0) + receipts.reduce((a, r) => a + r.flags.length, 0),
     };
     const settings = Object.assign({}, s); delete settings.password_hash;
-    return { settings, parties, loans, receipts, dashboard, lists: { frequencies: Object.keys(FREQ_MONTHS), natures: NATURES, modes: MODES } };
+    const records = clone(src.records || []);
+    return { records, settings, parties, loans, receipts, dashboard, lists: { frequencies: Object.keys(FREQ_MONTHS), natures: NATURES, modes: MODES } };
   }
 
   // ------------------------------------------------------------ password (app lock)
@@ -238,15 +252,16 @@
     const code = (txt(b.code) || nextCode(D.parties, "P")).toUpperCase();
     if (D.parties.some(p => p.code === code && p.id !== Number(b.id))) throw bad(`Party ID ${code} already exists`);
     upsert(D.parties, { id: b.id, code, name, guardian: txt(b.guardian), address: txt(b.address), mobile: txt(b.mobile),
-      pan: (txt(b.pan) || "").toUpperCase() || null, guarantor: txt(b.guarantor), remarks: txt(b.remarks) }, "party", D);
+      pan: (txt(b.pan) || "").toUpperCase() || null, guarantor: txt(b.guarantor), remarks: txt(b.remarks), category: txt(b.category) }, "party", D);
   }
   function saveLoan(D, b) {
     const party_id = Number(b.party_id || 0);
     if (!D.parties.some(p => p.id === party_id)) throw bad("Select a party");
     if (!FREQ_MONTHS[b.frequency]) throw bad("Select interest frequency");
-    const code = (txt(b.code) || nextCode(D.loans, "L")).toUpperCase();
+    const direction = b.direction === "taken" ? "taken" : "given";
+    const code = (txt(b.code) || nextCode(D.loans, direction === "taken" ? "B" : "L")).toUpperCase();
     if (D.loans.some(l => l.code === code && l.id !== Number(b.id))) throw bad(`Loan ID ${code} already exists`);
-    const row = { id: b.id, code, party_id, date_given: validDate(b.date_given, "Date given"), amount: num(b.amount, "Amount"),
+    const row = { id: b.id, code, direction, party_id, date_given: validDate(b.date_given, "Date given"), amount: num(b.amount, "Amount"),
       mode: txt(b.mode), rate: num(b.rate, "Interest rate"), frequency: b.frequency,
       pronote_date: validDate(b.pronote_date, "Pro-note date", false), ack_date: validDate(b.ack_date, "Acknowledgement date", false),
       remarks: txt(b.remarks) };
@@ -262,10 +277,19 @@
     if (row.amount <= 0 && row.tds <= 0) throw bad("Amount must be more than zero");
     upsert(D.receipts, row, "receipt", D);
   }
+  function saveRecord(D, b) {
+    if (!MODULES.includes(b.module)) throw bad("Unknown section");
+    if (!b.data || typeof b.data !== "object") throw bad("Bad data");
+    const row = clone(b.data); delete row.module;
+    row.id = b.id; row.module = b.module;
+    upsert(D.records, row, "record", D);
+  }
   function del(D, kind, id) {
     id = Number(id);
+    if (kind === "record") { D.records = D.records.filter(r => r.id !== id); return; }
     if (kind === "party") {
       if (D.loans.some(l => l.party_id === id)) throw bad("This party has loans. Delete the loans first.");
+      if (D.records.some(r => Number(r.party_id) === id)) throw bad("This party is used in insurance / deposits / other sections. Change or delete those first.");
       D.parties = D.parties.filter(p => p.id !== id);
     } else if (kind === "loan") {
       if (D.receipts.some(r => r.loan_id === id)) throw bad("This loan has receipts. Delete the receipts first.");
@@ -278,14 +302,14 @@
     const settings = {};
     EXPORT_SETTINGS.forEach(k => settings[k] = D.settings[k] || "");
     return { format: "loan-tracker", version: 1, exported_at: new Date().toISOString().slice(0, 19), source: "phone", settings,
-             parties: clone(D.parties), loans: clone(D.loans), receipts: clone(D.receipts) };
+             parties: clone(D.parties), loans: clone(D.loans), receipts: clone(D.receipts), records: clone(D.records) };
   }
   function importAll(D, b) {
     if (!b || b.format !== "loan-tracker") throw bad("This is not a Loan Tracker data file");
     const parties = (b.parties || []).map(p => ({ id: Number(p.id), code: p.code, name: p.name, guardian: p.guardian || null, address: p.address || null,
-      mobile: p.mobile || null, pan: p.pan || null, guarantor: p.guarantor || null, remarks: p.remarks || null }));
+      mobile: p.mobile || null, pan: p.pan || null, guarantor: p.guarantor || null, remarks: p.remarks || null, category: p.category || null }));
     const pids = new Set(parties.map(p => p.id));
-    const loans = (b.loans || []).map(l => ({ id: Number(l.id), code: l.code, party_id: Number(l.party_id), date_given: validDate(l.date_given, "Date given"),
+    const loans = (b.loans || []).map(l => ({ id: Number(l.id), code: l.code, direction: l.direction === "taken" ? "taken" : "given", party_id: Number(l.party_id), date_given: validDate(l.date_given, "Date given"),
       amount: Number(l.amount), mode: l.mode || null, rate: Number(l.rate), frequency: l.frequency,
       pronote_date: validDate(l.pronote_date, "Pro-note date", false), ack_date: validDate(l.ack_date, "Ack date", false), remarks: l.remarks || null }));
     const lids = new Set(loans.map(l => l.id));
@@ -293,8 +317,9 @@
     const receipts = (b.receipts || []).map(r => ({ id: Number(r.id), date: validDate(r.date, "Receipt date"), loan_id: Number(r.loan_id),
       amount: Number(r.amount), tds: Number(r.tds || 0), nature: r.nature, mode: r.mode || null, ref: r.ref || null, ack: r.ack ? 1 : 0, remarks: r.remarks || null }));
     receipts.forEach(r => { if (!lids.has(r.loan_id)) throw bad("File is inconsistent: a receipt has no loan"); });
-    D.parties = parties; D.loans = loans; D.receipts = receipts;
-    D.seq = { party: Math.max(0, ...parties.map(p => p.id)), loan: Math.max(0, ...loans.map(l => l.id)), receipt: Math.max(0, ...receipts.map(r => r.id)) };
+    const records = (b.records || []).filter(r => MODULES.includes(r.module)).map(r => Object.assign({}, r, { id: Number(r.id) }));
+    D.parties = parties; D.loans = loans; D.receipts = receipts; D.records = records;
+    D.seq = { record: Math.max(0, ...records.map(r => r.id)), party: Math.max(0, ...parties.map(p => p.id)), loan: Math.max(0, ...loans.map(l => l.id)), receipt: Math.max(0, ...receipts.map(r => r.id)) };
     for (const k of EXPORT_SETTINGS) if (b.settings && k in b.settings) D.settings[k] = String(b.settings[k] || "");
   }
 
@@ -329,6 +354,7 @@
     else if (path === "/api/receipt") saveReceipt(D, body);
     else if (path === "/api/delete") del(D, body.kind, body.id);
     else if (path === "/api/import") importAll(D, body);
+    else if (path === "/api/record") saveRecord(D, body);
     else if (path === "/api/snooze") {
       if (!body.key) throw bad("Missing reminder");
       const until = validDate(body.until, "Remind date");
