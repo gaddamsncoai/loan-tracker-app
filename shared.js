@@ -49,9 +49,10 @@
       { name: "frequency", label: "Premium payable", type: "select", options: ["Yearly", "Half-yearly", "Quarterly", "Monthly", "Single"], default: "Yearly" },
       { name: "next_due", label: "Next premium due date", type: "date", hint: "Moves forward automatically when you record a premium" },
       { name: "pay_mode", label: "Mode of payment", type: "select", options: MODES },
-      { name: "vehicle_no", label: "Vehicle number (motor)" },
+      { name: "vehicle_no", label: "Vehicle number", showIf: d => /Motor|General/.test(d.category || "") },
       { name: "nominee", label: "Nominee" },
       { name: "agent", label: "Agent / advisor" },
+      { name: "agent_phone", label: "Agent phone number", type: "tel" },
       { name: "status", label: "Status", type: "select", options: ["Active", "Lapsed", "Surrendered", "Matured", "Claimed", "Closed"], default: "Active", blank: false },
       { name: "remarks", label: "Remarks", type: "textarea", full: true },
     ],
@@ -79,6 +80,7 @@
         active, annual, title: `${r.category} · ${r.company}`, sub: `Policy ${r.policy_no}${r.plan ? " · " + r.plan : ""}${r.vehicle_no ? " · " + r.vehicle_no : ""}`,
         pill: active ? ["Active", "ok"] : [r.status === "Active" ? "Ended" : r.status, "grey"],
         lines: [["Sum assured", inr(r.sum_assured)], ["Premium", `${inr(r.premium)} ${r.frequency || ""}`], ["Next premium due", dt(r.next_due)],
+          ...(r.agent || r.agent_phone ? [["Agent", [r.agent, r.agent_phone].filter(Boolean).join(" · ")]] : []),
           ["Policy date", dt(r.policy_date)], ["Maturity / expiry", dt(r.end_date)], ["Premiums recorded", `${(r.entries || []).length} · ${inr(sum(r.entries || [], e => num(e.amount)))}`]],
         dues,
       };
@@ -96,12 +98,13 @@
       { name: "account_no", label: "Account no" },
       { name: "deposit_date", label: "Date of deposit *", type: "date", required: true },
       { name: "maturity_date", label: "Date of maturity", type: "date" },
+      { name: "renewal_date", label: "Renewal date", type: "date", hint: "Date by which the deposit has to be renewed (reminder given)" },
       { name: "amount", label: "Amount (₹) * (RD: monthly instalment)", type: "number", required: true },
       { name: "rate", label: "Interest rate % per year", type: "number" },
       { name: "payout", label: "Interest period", type: "select", options: ["Cumulative (on maturity)", "Monthly", "Quarterly", "Half-yearly", "Yearly"], default: "Cumulative (on maturity)" },
       { name: "maturity_amount", label: "Maturity amount (₹)", type: "number", hint: "As per bank receipt. If left blank, FD maturity is estimated (quarterly compounding)." },
-      { name: "next_due", label: "RD: next instalment date", type: "date" },
-      { name: "opening_paid", label: "RD: amount already paid before this entry (₹)", type: "number", hint: "For an RD that started earlier; later instalments are added as entries" },
+      { name: "next_due", label: "Next instalment date", type: "date", showIf: d => d.type === "RD", hint: "Moves forward by a month when you record an instalment" },
+      { name: "opening_paid", label: "Amount already paid before this entry (₹)", type: "number", showIf: d => d.type === "RD", hint: "For an RD that started earlier; later instalments are added as entries" },
       { name: "joint_holder", label: "Joint holder" },
       { name: "nominee", label: "Nominee" },
       { name: "status", label: "Status", type: "select", options: ["Active", "Matured", "Renewed", "Closed"], default: "Active", blank: false },
@@ -135,6 +138,9 @@
       if (active && r.maturity_date)
         dues.push({ kind: "maturity", date: r.maturity_date, window: c.maturityDays, weekly: true, title: "Deposit maturity",
           text: `${r.type}${r.cert_no || r.account_no ? " " + (r.cert_no || r.account_no) : ""} at ${r.bank} ${r.maturity_date < c.today ? "matured on" : "matures on"} ${dt(r.maturity_date)}${mat ? ", about " + inr(mat) : ""}. Renew or close.` });
+      if (active && r.renewal_date && r.renewal_date !== r.maturity_date)
+        dues.push({ kind: "renewal", date: r.renewal_date, window: c.maturityDays, weekly: true, title: "Deposit renewal",
+          text: `${r.type} at ${r.bank} to be renewed by ${dt(r.renewal_date)}.` });
       if (active && r.type === "RD" && r.next_due)
         dues.push({ kind: "instalment", date: r.next_due, window: c.otherDays, title: "RD instalment",
           text: `RD${r.account_no || r.cert_no ? " " + (r.account_no || r.cert_no) : ""} at ${r.bank}: instalment ${inr(r.amount)} due on ${dt(r.next_due)}.` });
@@ -144,7 +150,7 @@
         lines: [[r.type === "RD" ? "Instalment" : "Amount", inr(r.amount)], ...(r.type === "RD" ? [["Paid so far", inr(principal)]] : []),
           ["Rate", r.rate ? r.rate + "%" : "-"], ["Interest", r.payout || "-"], ["Deposit date", dt(r.deposit_date)], ["Maturity date", dt(r.maturity_date)],
           ["Maturity amount", mat ? inr(mat) + (est ? " (est.)" : "") : "-"], ...(nextInt ? [["Next interest", dt(nextInt)]] : []),
-          ...(r.type === "RD" ? [["Next instalment", dt(r.next_due)]] : []),
+          ...(r.type === "RD" ? [["Next instalment", dt(r.next_due)]] : []), ...(r.renewal_date ? [["Renewal date", dt(r.renewal_date)]] : []),
           ["Interest received", inr(sum(E.filter(e => e.kind === "Interest received"), e => num(e.amount) + num(e.tds)))]],
         dues,
       };
@@ -156,7 +162,8 @@
     fields: [
       { name: "tax_type", label: "Tax type *", type: "select", required: true, options: ["Property tax", "Water tax", "Sewerage tax", "Professional tax", "Other"] },
       { name: "party_id", label: "Party / owner *", type: "party", required: true },
-      { name: "assessment_no", label: "Assessment / account no" },
+      { name: "pt_no", label: "PT number (enrolment / registration)", showIf: d => d.tax_type === "Professional tax" },
+      { name: "assessment_no", label: "Assessment / account no", showIf: d => d.tax_type !== "Professional tax" },
       { name: "authority", label: "Municipality / authority" },
       { name: "ward_no", label: "Ward no" },
       { name: "address", label: "Address of property", type: "textarea", full: true },
@@ -180,9 +187,9 @@
       const E = (r.entries || []).slice().sort((a, b) => a.date.localeCompare(b.date));
       const last = E[E.length - 1];
       const dues = active && r.next_due ? [{ kind: "due", date: r.next_due, window: c.otherDays, title: r.tax_type + " due",
-        text: `${r.tax_type}${r.assessment_no ? " (assessment " + r.assessment_no + ")" : ""}: ${inr(r.amount)} due on ${dt(r.next_due)}.` }] : [];
+        text: `${r.tax_type}${r.pt_no ? " (PT no " + r.pt_no + ")" : r.assessment_no ? " (assessment " + r.assessment_no + ")" : ""}: ${inr(r.amount)} due on ${dt(r.next_due)}.` }] : [];
       return {
-        active, title: r.tax_type, sub: [r.assessment_no && "Assessment " + r.assessment_no, r.ward_no && "Ward " + r.ward_no, r.authority].filter(Boolean).join(" · "),
+        active, title: r.tax_type, sub: [r.pt_no && "PT no " + r.pt_no, r.assessment_no && "Assessment " + r.assessment_no, r.ward_no && "Ward " + r.ward_no, r.authority].filter(Boolean).join(" · "),
         pill: !active ? ["Closed", "grey"] : r.next_due && r.next_due < c.today ? ["Overdue", "bad"] : ["Active", "ok"],
         lines: [["Amount", `${inr(r.amount)} ${r.period || ""}`], ["Next due", dt(r.next_due)], ["Last paid", last ? `${dt(last.date)} · ${inr(last.amount)}` : "-"],
           ["Property", r.address || "-"]],
@@ -206,8 +213,6 @@
       { name: "sip_day", label: "SIP date (day of month, 1-28)", type: "number" },
       { name: "sip_start", label: "SIP start date", type: "date" },
       { name: "sip_end", label: "SIP end date", type: "date" },
-      { name: "current_nav", label: "Current NAV (₹, enter yourself)", type: "number", hint: "No internet is used, so update NAV when you want a current value" },
-      { name: "nav_date", label: "NAV date", type: "date" },
       { name: "nominee", label: "Nominee" },
       { name: "status", label: "Status", type: "select", options: ["Active", "SIP stopped", "Redeemed"], default: "Active", blank: false },
       { name: "remarks", label: "Remarks", type: "textarea", full: true },
@@ -227,7 +232,7 @@
       const buy = E.filter(e => /SIP|Lumpsum/.test(e.kind)), red = E.filter(e => e.kind === "Redemption");
       const units = sum(buy, e => num(e.units)) - sum(red, e => num(e.units));
       const invested = sum(buy, e => num(e.amount)) - sum(red, e => num(e.amount));
-      const value = r.current_nav ? units * num(r.current_nav) : null;
+      const value = null;
       const active = r.status !== "Redeemed";
       const dues = [];
       let nextSip = null;
@@ -249,8 +254,6 @@
         active, units, invested, value, title: r.scheme, sub: [r.amc, r.folio_no && "Folio " + r.folio_no, r.plan_type].filter(Boolean).join(" · "),
         pill: r.status === "Active" ? [r.plan_type === "SIP" ? "SIP" : "Lumpsum", "ok"] : [r.status, "grey"],
         lines: [["Invested (net)", inr(invested)], ["Units", units ? units.toFixed(3) : "-"],
-          ["Current value", value != null ? inr(value) + (r.nav_date ? " @ " + dt(r.nav_date) : "") : "Enter NAV"],
-          ["Gain", value != null ? inr(value - invested) : "-"],
           ...(r.plan_type === "SIP" ? [["SIP", `${inr(r.sip_amount)} on day ${r.sip_day || "-"}`], ["Next SIP", dt(nextSip)]] : []),
           ["KYC", r.kyc || "-"], ["ISIN / UCC", [r.isin, r.ucc_no].filter(Boolean).join(" / ") || "-"]],
         dues,
@@ -407,7 +410,7 @@
   function upcoming(D, mods, n) {
     const t = D.dashboard.as_on, end = addDays(t, n), list = [];
     for (const l of D.loans || []) if (!l.closed && l.next_due && l.next_due <= end)
-      list.push({ date: l.next_due, section: l.direction === "taken" ? "Borrowing" : "Loan", who: l.party_name, what: `Interest ${l.direction === "taken" ? "payable" : "due"} – ${l.code}` });
+      list.push({ date: l.next_due, section: l.direction === "taken" ? "Loan creditors" : "Loan debtors", who: l.party_name, what: `Interest ${l.direction === "taken" ? "payable" : "due"} – ${l.code}` });
     for (const k of Object.keys(mods)) for (const x of mods[k]) for (const d of x.dues || [])
       if (d.date >= t && d.date <= end && d.kind !== "kyc") list.push({ date: d.date, section: M[k].label, who: x.party_name, what: d.title + " – " + x.title });
     return list.sort((a, b) => a.date.localeCompare(b.date));

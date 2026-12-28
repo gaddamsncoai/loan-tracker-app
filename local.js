@@ -158,7 +158,7 @@
       if (!cand.length) pstatus = closed ? "Closed" : "Pro-note date missing";
       else {
         limBase = cand.sort().slice(-1)[0];
-        limExp = addMonths(limBase, 36);
+        limExp = addMonths(limBase, Math.round(12 * Number(l.pronote_years || 3)));
         daysLeft = dn(limExp) - dn(asOn);
         pstatus = closed ? "Closed" : daysLeft < 0 ? "Time-barred" : daysLeft <= warn ? "Renew pro-note" : "OK";
       }
@@ -247,6 +247,7 @@
     }
   }
   function saveParty(D, b) {
+    if (b.id) { const old = D.parties.find(p => p.id === Number(b.id)); if (old) b = Object.assign({}, old, b); }
     const name = txt(b.name);
     if (!name) throw bad("Party name is required");
     const code = (txt(b.code) || nextCode(D.parties, "P")).toUpperCase();
@@ -264,7 +265,7 @@
     const row = { id: b.id, code, direction, party_id, date_given: validDate(b.date_given, "Date given"), amount: num(b.amount, "Amount"),
       mode: txt(b.mode), rate: num(b.rate, "Interest rate"), frequency: b.frequency,
       pronote_date: validDate(b.pronote_date, "Pro-note date", false), ack_date: validDate(b.ack_date, "Acknowledgement date", false),
-      remarks: txt(b.remarks) };
+      remarks: txt(b.remarks), pronote_years: num(b.pronote_years || 3, "Pro-note period") };
     if (row.amount <= 0) throw bad("Amount must be more than zero");
     upsert(D.loans, row, "loan", D);
   }
@@ -311,7 +312,8 @@
     const pids = new Set(parties.map(p => p.id));
     const loans = (b.loans || []).map(l => ({ id: Number(l.id), code: l.code, direction: l.direction === "taken" ? "taken" : "given", party_id: Number(l.party_id), date_given: validDate(l.date_given, "Date given"),
       amount: Number(l.amount), mode: l.mode || null, rate: Number(l.rate), frequency: l.frequency,
-      pronote_date: validDate(l.pronote_date, "Pro-note date", false), ack_date: validDate(l.ack_date, "Ack date", false), remarks: l.remarks || null }));
+      pronote_date: validDate(l.pronote_date, "Pro-note date", false), ack_date: validDate(l.ack_date, "Ack date", false), remarks: l.remarks || null,
+      pronote_years: Number(l.pronote_years || 3) }));
     const lids = new Set(loans.map(l => l.id));
     loans.forEach(l => { if (!pids.has(l.party_id)) throw bad(`File is inconsistent: loan ${l.code} has no party`); });
     const receipts = (b.receipts || []).map(r => ({ id: Number(r.id), date: validDate(r.date, "Receipt date"), loan_id: Number(r.loan_id),
