@@ -1,5 +1,5 @@
 // Keeps the app working with no internet. Caches only the app's own files; data never passes through here.
-const CACHE = "loan-tracker-7741691be7";
+const CACHE = "loan-tracker-1412b23965";
 const FILES = ["./", "index.html", "local.js", "shared.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

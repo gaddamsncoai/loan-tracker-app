@@ -236,14 +236,16 @@
     const nums = list.map(x => x.code).filter(c => c && c.startsWith(prefix) && /^\d+$/.test(c.slice(prefix.length))).map(c => Number(c.slice(prefix.length)));
     return prefix + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, "0");
   }
+  function genUid() { const b = crypto.getRandomValues(new Uint8Array(12)); return Array.from(b, x => x.toString(16).padStart(2, "0")).join(""); }
   function upsert(list, row, kind, D) {
+    row.updated_at = new Date().toISOString().slice(0, 19);
     if (row.id) {
       const i = list.findIndex(x => x.id === Number(row.id));
       if (i < 0) throw bad("Entry not found");
-      row.id = Number(row.id); list[i] = row;
+      row.id = Number(row.id); row.uid = row.uid || list[i].uid || genUid(); list[i] = row;
     } else {
       D.seq[kind] = Math.max(D.seq[kind] || 0, ...list.map(x => x.id), 0) + 1;
-      row.id = D.seq[kind]; list.push(row);
+      row.id = D.seq[kind]; row.uid = row.uid || genUid(); list.push(row);
     }
   }
   function saveParty(D, b) {
@@ -308,18 +310,20 @@
   function importAll(D, b) {
     if (!b || b.format !== "loan-tracker") throw bad("This is not a Loan Tracker data file");
     const parties = (b.parties || []).map(p => ({ id: Number(p.id), code: p.code, name: p.name, guardian: p.guardian || null, address: p.address || null,
-      mobile: p.mobile || null, pan: p.pan || null, guarantor: p.guarantor || null, remarks: p.remarks || null, category: p.category || null }));
+      mobile: p.mobile || null, pan: p.pan || null, guarantor: p.guarantor || null, remarks: p.remarks || null, category: p.category || null,
+      uid: p.uid || genUid(), updated_at: p.updated_at || null }));
     const pids = new Set(parties.map(p => p.id));
     const loans = (b.loans || []).map(l => ({ id: Number(l.id), code: l.code, direction: l.direction === "taken" ? "taken" : "given", party_id: Number(l.party_id), date_given: validDate(l.date_given, "Date given"),
       amount: Number(l.amount), mode: l.mode || null, rate: Number(l.rate), frequency: l.frequency,
       pronote_date: validDate(l.pronote_date, "Pro-note date", false), ack_date: validDate(l.ack_date, "Ack date", false), remarks: l.remarks || null,
-      pronote_years: Number(l.pronote_years || 3) }));
+      pronote_years: Number(l.pronote_years || 3), uid: l.uid || genUid(), updated_at: l.updated_at || null }));
     const lids = new Set(loans.map(l => l.id));
     loans.forEach(l => { if (!pids.has(l.party_id)) throw bad(`File is inconsistent: loan ${l.code} has no party`); });
     const receipts = (b.receipts || []).map(r => ({ id: Number(r.id), date: validDate(r.date, "Receipt date"), loan_id: Number(r.loan_id),
-      amount: Number(r.amount), tds: Number(r.tds || 0), nature: r.nature, mode: r.mode || null, ref: r.ref || null, ack: r.ack ? 1 : 0, remarks: r.remarks || null }));
+      amount: Number(r.amount), tds: Number(r.tds || 0), nature: r.nature, mode: r.mode || null, ref: r.ref || null, ack: r.ack ? 1 : 0, remarks: r.remarks || null,
+      uid: r.uid || genUid(), updated_at: r.updated_at || null }));
     receipts.forEach(r => { if (!lids.has(r.loan_id)) throw bad("File is inconsistent: a receipt has no loan"); });
-    const records = (b.records || []).filter(r => MODULES.includes(r.module)).map(r => Object.assign({}, r, { id: Number(r.id) }));
+    const records = (b.records || []).filter(r => MODULES.includes(r.module)).map(r => Object.assign({}, r, { id: Number(r.id), uid: r.uid || genUid() }));
     D.parties = parties; D.loans = loans; D.receipts = receipts; D.records = records;
     D.seq = { record: Math.max(0, ...records.map(r => r.id)), party: Math.max(0, ...parties.map(p => p.id)), loan: Math.max(0, ...loans.map(l => l.id)), receipt: Math.max(0, ...receipts.map(r => r.id)) };
     for (const k of EXPORT_SETTINGS) if (b.settings && k in b.settings) D.settings[k] = String(b.settings[k] || "");

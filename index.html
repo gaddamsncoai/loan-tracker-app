@@ -587,7 +587,7 @@ function viewSettings(el) {
         <button class="btn light" id="impBtn">Restore / import data</button>
         <input type="file" id="impFile" accept=".ltbak,.json,application/json,application/octet-stream" style="display:none">
       </div>
-      <p class="muted" style="font-size:13px">The backup file is locked with a password you choose. The same file can be imported on the PC version or the phone version, so data never has to be typed again. Importing <b>replaces</b> all data on this device.</p>
+      <p class="muted" style="font-size:13px">The backup file is locked with a password you choose. The same file can be imported on the PC version or the phone version, so data never has to be typed again. When importing you choose <b>Merge</b> (adds the file's new entries, keeps everything on this device) or <b>Replace</b> (full restore).</p>
       <div class="toolbar">
         ${LOCAL ? "" : `<a class="btn light" href="/api/backup">Database copy (.db)</a>`}
         <button class="btn light" data-csv="parties">Parties (Excel CSV)</button>
@@ -779,12 +779,46 @@ async function importAll(file) {
     if (!window.crypto || !crypto.subtle) throw new Error("This browser cannot open locked files here. Open the tracker as http://localhost:8765 on the PC, or use the installed phone app.");
     const data = await decryptJSON(text, () => askPassword("Restore / import data", false));
     if (!data) return;
-    const n = `${(data.parties || []).length} parties, ${(data.loans || []).length} loans, ${(data.receipts || []).length} receipts`;
-    if (!confirm(`Import ${n} (exported ${dt((data.exported_at || "").slice(0, 10))})?\n\nThis REPLACES all data now on this device.`)) return;
-    await api("/api/import", data);
-    toast("Data imported");
+    const n = `${(data.parties || []).length} parties, ${(data.loans || []).length} loans, ${(data.receipts || []).length} receipts, ${(data.records || []).length} policies / deposits / other items`;
+    const mode = await chooseImportMode(n, data);
+    if (!mode) return;
+    if (mode === "replace") {
+      if (!confirm("Replace ALL data on this device with the file's data?\n\nAnything entered only on this device will be lost.")) return;
+      await api("/api/import", data);
+      toast("Data replaced from file");
+    } else {
+      const here = await api("/api/export-all");
+      const { data: merged, report: r } = LTS.mergeData(here, data);
+      const a = r.added, total = a.parties + a.loans + a.receipts + a.records + a.entries;
+      if (!total && !r.updated) { alertBox("Nothing new in this file. All its entries are already on this device."); return; }
+      await api("/api/import", merged);
+      await load();
+      alertBox(`Merged. Added: ${a.parties} parties, ${a.loans} loans, ${a.receipts} receipts/payments, ${a.records} policies/deposits/other items, ${a.entries} premium/instalment/payment entries.` +
+        (r.updated ? ` ${r.updated} item(s) were updated because the file had a newer change.` : "") + " Nothing on this device was removed.");
+      return;
+    }
     await load();
   } catch (e) { alertBox(e.message); }
+}
+function chooseImportMode(summary, data) {
+  return new Promise(resolve => {
+    const f = $("#dlgForm"), dlg = $("#dlg");
+    f.innerHTML = `<h2>Import data</h2>
+      <p class="muted" style="margin-top:0">File from the ${data.source === "phone" ? "phone" : data.source === "pc" ? "PC" : "other"} version, exported ${dt((data.exported_at || "").slice(0, 10))}: ${esc(summary)}.</p>
+      <div class="section" style="margin-bottom:8px"><b>Merge (recommended)</b><div class="muted" style="font-size:13px">Adds the file's new entries to this device. Nothing already on this device is removed. Entries already here are not duplicated.</div>
+        <button type="button" class="btn" id="imMerge" style="margin-top:8px">Merge into this device</button></div>
+      <div class="section"><b>Replace everything (restore)</b><div class="muted" style="font-size:13px">Makes this device an exact copy of the file. Use only to restore a backup or set up a new device.</div>
+        <button type="button" class="btn danger" id="imReplace" style="margin-top:8px">Replace all data</button></div>
+      <div class="dlg-actions"><div class="right"><button type="button" class="btn light" id="imCancel">Cancel</button></div></div>`;
+    let done = false;
+    const finish = v => { if (!done) { done = true; dlg.close(); resolve(v); } };
+    $("#imMerge").onclick = () => finish("merge");
+    $("#imReplace").onclick = () => finish("replace");
+    $("#imCancel").onclick = () => finish(null);
+    f.onsubmit = e => e.preventDefault();
+    dlg.onclose = () => finish(null);
+    dlg.showModal();
+  });
 }
 function alertBox(msg) { toast(msg); setTimeout(() => alert(msg), 50); }
 function downloadCSV(kind) {

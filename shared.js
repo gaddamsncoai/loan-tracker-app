@@ -416,5 +416,119 @@
     return list.sort((a, b) => a.date.localeCompare(b.date));
   }
 
-  root.LTS = { MODULES: M, FM, MODES, computeModules, buildReminders, upcoming, addMonths, addDays, days, num, inr, dt };
+
+  // ------------------------------------------------------------ merge two data files (PC ⇄ phone)
+  /** Natural keys used when an item has no lasting id yet (entered before ids existed, or typed on both devices). */
+  const norm = v => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
+  const REC_KEYS = {
+    insurance: r => [r.company, r.policy_no],
+    deposits: r => [r.type, r.bank, r.cert_no, r.account_no, r.deposit_date],
+    taxes: r => [r.tax_type, r.pt_no, r.assessment_no],
+    mutualfunds: r => [r.amc, r.scheme, r.folio_no],
+    bonds: r => [r.bond_name, r.cert_no, r.issue_date],
+    followups: r => [r.title, r.ref_no],
+  };
+  /**
+   * Adds the incoming file's items to this device's data without removing anything.
+   * - An item already here (same lasting id, or same natural key) is not duplicated.
+   *   If the file's copy was changed more recently, its details are taken; otherwise this device's are kept.
+   * - New items get new numbers here, and their links (party, loan) are re-pointed.
+   * - Payment / premium / instalment entries of policies, deposits etc. are combined.
+   * Returns { data, report }.
+   */
+  function mergeData(local, inc) {
+    const D = JSON.parse(JSON.stringify(local)), I = JSON.parse(JSON.stringify(inc));
+    ["parties", "loans", "receipts", "records"].forEach(k => { D[k] = D[k] || []; I[k] = I[k] || []; });
+    const rep = { added: { parties: 0, loans: 0, receipts: 0, records: 0, entries: 0 }, updated: 0, same: 0 };
+    const newer = (a, b) => (a.updated_at || "") > (b.updated_at || "");
+    const maxId = arr => arr.reduce((m, x) => Math.max(m, Number(x.id) || 0), 0);
+    const freeCode = (arr, code, prefix) => {
+      if (!arr.some(x => x.code === code)) return code;
+      const nums = arr.map(x => x.code).filter(c => c && c.startsWith(prefix) && /^\d+$/.test(c.slice(prefix.length))).map(c => Number(c.slice(prefix.length)));
+      return prefix + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, "0");
+    };
+    // Each item on this device can be matched only once, so two genuinely identical entries
+    // (e.g. two equal receipts on the same day) are both kept. Items added by this merge are never matched again.
+    const used = new Set();
+    const find = (arr, x, keyFn) => {
+      let m = arr.find(y => x.uid && y.uid === x.uid && !used.has(y));
+      if (!m) { const k = keyFn(x); m = arr.find(y => !used.has(y) && keyFn(y) === k); }
+      if (m) { used.add(m); if (!m.uid && x.uid) m.uid = x.uid; }   // from now on both devices know it by the same id
+      return m;
+    };
+    const fresh = x => { used.add(x); return x; };
+    // a newer change is copied only for the very same item (same lasting id); an item that merely looks
+    // the same (e.g. a party typed separately on both devices) keeps this device's details
+    const same = (x, m) => x.uid && m.uid === x.uid;
+    const copyInto = (dst, src, keep) => { for (const k of Object.keys(src)) if (!keep.includes(k)) dst[k] = src[k]; };
+
+    // parties: same lasting id, or same name
+    const pmap = {}; let pid = maxId(D.parties);
+    for (const p of I.parties) {
+      const m = find(D.parties, p, y => norm(y.name));
+      if (m) {
+        pmap[p.id] = m.id;
+        if (same(p, m) && newer(p, m)) { copyInto(m, p, ["id", "code"]); rep.updated++; } else rep.same++;
+      } else {
+        const n = Object.assign({}, p, { id: ++pid, code: freeCode(D.parties, p.code, "P") });
+        D.parties.push(fresh(n)); pmap[p.id] = n.id; rep.added.parties++;
+      }
+    }
+    // loans: same lasting id, or same party + type + date + amount
+    const lkey = l => [l.party_id, l.direction || "given", l.date_given, Number(l.amount)].join("|");
+    const lmap = {}; let lid = maxId(D.loans);
+    for (const l0 of I.loans) {
+      const l = Object.assign({}, l0, { party_id: pmap[l0.party_id] });
+      const m = find(D.loans, l, lkey);
+      if (m) {
+        lmap[l0.id] = m.id;
+        if (same(l, m) && newer(l, m)) { copyInto(m, l, ["id", "code"]); rep.updated++; } else rep.same++;
+      } else {
+        const n = Object.assign({}, l, { id: ++lid, code: freeCode(D.loans, l.code, l.direction === "taken" ? "B" : "L") });
+        D.loans.push(fresh(n)); lmap[l0.id] = n.id; rep.added.loans++;
+      }
+    }
+    // receipts / payments: same lasting id, or same loan + date + amount + nature + ref
+    const rkey = r => [r.loan_id, r.date, Number(r.amount), Number(r.tds || 0), r.nature, norm(r.ref)].join("|");
+    let rid = maxId(D.receipts);
+    for (const r0 of I.receipts) {
+      const r = Object.assign({}, r0, { loan_id: lmap[r0.loan_id] });
+      const m = find(D.receipts, r, rkey);
+      if (m) { if (same(r, m) && newer(r, m)) { copyInto(m, r, ["id"]); rep.updated++; } else rep.same++; }
+      else { D.receipts.push(fresh(Object.assign({}, r, { id: ++rid }))); rep.added.receipts++; }
+    }
+    // insurance, deposits, taxes, funds, bonds, follow-ups
+    const ekey = e => [e.date, Number(e.amount || 0), e.kind || ""].join("|");
+    let cid = maxId(D.records);
+    for (const x0 of I.records) {
+      const x = Object.assign({}, x0, x0.party_id ? { party_id: pmap[x0.party_id] } : {});
+      const kf = REC_KEYS[x.module] || (() => [x.id]);
+      const key = r => r.module + "|" + (r.party_id || "") + "|" + kf(r).map(norm).join("|");
+      const m = find(D.records.filter(y => y.module === x.module), x, key);
+      if (!m) { D.records.push(fresh(Object.assign({}, x, { id: ++cid }))); rep.added.records++; continue; }
+      const mine = (m.entries || []).slice(), theirs = x.entries || [];
+      const taken = new Set();   // same entry id, else same date + amount + kind, each matched once
+      const add = theirs.filter(e => {
+        const f = mine.find(f => !taken.has(f) && e.id != null && f.id === e.id) || mine.find(f => !taken.has(f) && ekey(f) === ekey(e));
+        if (f) { taken.add(f); return false; } return true;
+      });
+      if (same(x, m) && newer(x, m)) { copyInto(m, x, ["id", "module", "entries"]); rep.updated++; }
+      else {
+        rep.same++;
+        // entries came from the other device: carry forward its later due dates too
+        if (add.length) for (const k of ["next_due", "end_date"]) if (x[k] && (!m[k] || x[k] > m[k])) m[k] = x[k];
+      }
+      m.entries = mine.concat(add); rep.added.entries += add.length;
+    }
+    // reminders set aside on either device stay set aside
+    try {
+      const a = JSON.parse((D.settings || {}).snoozes || "{}"), b = JSON.parse((I.settings || {}).snoozes || "{}");
+      for (const k of Object.keys(b)) if (!(a[k] >= b[k])) a[k] = b[k];
+      D.settings = Object.assign({}, D.settings, { snoozes: JSON.stringify(a) });
+    } catch (e) {}
+    D.format = "loan-tracker"; D.version = 1;
+    return { data: D, report: rep };
+  }
+
+  root.LTS = { mergeData, MODULES: M, FM, MODES, computeModules, buildReminders, upcoming, addMonths, addDays, days, num, inr, dt };
 })(typeof window !== "undefined" ? window : self);
